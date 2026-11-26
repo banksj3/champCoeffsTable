@@ -187,22 +187,25 @@ int champ_get_r_opt( const champ_table *T, double theta, double beta, double lam
       RL[f] = clampd( exp(acc[0])-0.01,0,1 ); RR[f] = clampd( exp(acc[1])-0.01,0,1 );
       AT[f] = acc[2]; AM[f] = acc[3];
     }
-    /* selection rule (smallest A*, cap, collapsed case, then smallest verified max|A|) */
-    int qmin = -1; double Amin = INFINITY;
-    for( int f = 0; f < T->nF; f++ ) if( ok[f] && AT[f] < Amin ){ Amin = AT[f]; qmin = f; }
+    /* selection rule, stability first: smallest verified max|A|; families within
+       max(1.01 Amin, Amin+0.005) of it are tied, and among those the smallest A* wins */
+    double Mmin = INFINITY;
+    for( int f = 0; f < T->nF; f++ ) if( ok[f] && AM[f] < Mmin ) Mmin = AM[f];
     int sel = 0;
-    if( qmin >= 0 ){
-      double cap = fmax( 1.05*Amin,Amin+0.02 );
-      if( Amin < 0.1*AM[qmin] ) cap = fmax( cap,0.1*AM[qmin] );
-      double mbest = INFINITY;
-      for( int f = 0; f < T->nF; f++ ) if( ok[f] && AT[f] <= cap && AM[f] < mbest ){ mbest = AM[f]; sel = f+1; }
+    if( isfinite(Mmin) ){
+      double cap = fmax( 1.01*Mmin,Mmin+0.005 ), tbest = INFINITY;
+      for( int f = 0; f < T->nF; f++ ){
+        if( !ok[f] || AM[f] > cap ) continue;
+        double t = isnan(AT[f]) ? 1e308 : AT[f];
+        if( t < tbest ){ tbest = t; sel = f+1; }
+      }
     }
     if( bestN > 0 && ok[bestN-1] ) sel = bestN;          /* the nearest node's family, where valid */
     if( sel > 0 ){
       rL = RL[sel-1]; rR = RR[sel-1]; Am = AM[sel-1]; As = AT[sel-1]; fam = sel; how = CHAMP_M_LINEAR;
     }
   }
-  if( isnan(rL) && bestN > 0 ){                          /* nearest-node values */
+  if( isnan(rL) && bestN > 0 && (method == CHAMP_NEAREST || !inR) ){   /* nearest-node values ('nearest', or outside the range) */
     const family *B = &T->F[bestN-1];
     rL = B->rL[nn]; rR = B->rR[nn]; Am = B->Amax[nn]; As = B->Atr[nn]; fam = bestN; how = CHAMP_M_NEAREST;
   }

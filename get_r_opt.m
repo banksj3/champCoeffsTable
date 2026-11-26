@@ -13,30 +13,32 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
 %% The interface condition on each side is (1-r)*N[T] + r*D[T] (r = 0 Neumann,
 %% r = 1 Dirichlet); the Robin weight is p = r/(1-r) (see get_p_opt).
 %%
-%% The table holds several families of optima (local minimax solutions, e.g. A, A',
-%% C, C'). Each family is evaluated separately, then the best one is returned:
+%% The table holds nine families of optima (region types: A, Ap, NI, IN, ND, DN, ID, DI, DD;
+%% see README). Each family is evaluated separately, then the best one is returned:
 %%   'linear'  : trilinear interpolation in log10(theta), log10(beta), log10(lambda)
 %%               per family, of r in the measure log(r+0.01) and of the tracked and
 %%               verified max|A|. A family takes part only if it is stable at all
 %%               surrounding table nodes that carry weight (at a table node: that
 %%               node). Among those, the family chosen at the nearest node is used if
-%%               it takes part, otherwise the selection rule below. The interpolated r has not itself been verified; where no
-%%               family takes part (e.g. next to the stability limit) the nearest-node
-%%               value is returned instead (info.method = 'nearest' there).
+%%               it takes part, otherwise the selection rule below. The interpolated r
+%%               has not itself been verified. Where no family is stable at all the
+%%               surrounding nodes (next to the stability limit) NaN is returned
+%%               (info.method = 'none'): no stable coefficients are available there.
 %%   'nearest' : the nearest table node, with the family chosen there. Every value
 %%               returned has been verified at that node.
 %% Outside the table range (theta, beta in [1e-6,1e6], lambda in [1,1e8]) the
 %% values of the nearest table node (on the boundary of the table) are returned,
 %% with info.method = 'nearestExtrap' and a warning; they are not verified at the
 %% query point.
-%% Selection rule: smallest tracked minimax value A* unless several lie within
-%% max(1.05 A*, A*+0.02) (or 0.1 times the verified max|A| when A* has collapsed);
-%% among those the smallest verified max|A|, with ties resolved toward the family
-%% chosen at neighbouring nodes.
+%% Selection rule (stability first): the smallest verified max|A|; families within
+%% max(1.01 Amin, Amin+0.005) of it count as tied, and among those the smallest
+%% tracked minimax value A* wins, with ties resolved toward the family chosen at
+%% neighbouring nodes.
 %%
 %% Outputs:
-%%   rL, rR : coefficients; NaN where no family is stable at the (nearest) table
-%%            node, or for invalid input (not positive and finite)
+%%   rL, rR : coefficients; NaN where no stable coefficients are available ('linear': no
+%%            family stable at all surrounding nodes; 'nearest': none stable at the node),
+%%            or for invalid input (not positive and finite)
 %%   kappa  : [size(theta) x 4] wavenumbers of the (up to 4) tracked peaks of
 %%            |A(kappa)| of the chosen family, largest |A| first (NaN = no peak),
 %%            from the table node nearest the query (an estimate for 'linear')
@@ -99,7 +101,7 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
     rLq(j) = RL(li); rRq(j) = RR(li); Am(j) = AM(li); As(j) = AT(li); fam(j) = sel(j); how(j) = {'linear'};
   end
   % nearest-node values where no interpolated family was available
-  j = find( isnan(rLq) & bestN > 0 );
+  j = find( isnan(rLq) & bestN > 0 & (~useLin | ~inR) );
   for i = j
     B = T.F(bestN(i)); rLq(i) = B.rL(nn(i)); rRq(i) = B.rR(nn(i)); Am(i) = B.Amax(nn(i)); As(i) = B.Atracked(nn(i)); fam(i) = bestN(i);
   end
@@ -126,13 +128,14 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
 end
 
 function best = selectFamily( Atr,Amax,ok )
-  % rows: families, columns: queries
-  Atr(~ok) = Inf;
-  [Amin,q] = min( Atr,[],1 ); cap = max( 1.05*Amin,Amin+0.02 );
-  j = find( isfinite(Amin) ); Am0 = Amax( sub2ind(size(Amax),q(j),j) );
-  coll = Amin(j) < 0.1*Am0; cap(j(coll)) = max( cap(j(coll)),0.1*Am0(coll) );
-  M = Amax; M( ~(ok & Atr <= cap) ) = Inf;
-  [m,best] = min( M,[],1 ); best( ~isfinite(m) ) = 0;
+  % rows: families, columns: queries. Stability first: tie set = stable families with
+  % verified max|A| within max(1.01*min, min+0.005) of the smallest; among them the
+  % smallest tracked minimax A*
+  M = Amax; M(~ok) = Inf;
+  Mmin = min( M,[],1 ); cap = max( 1.01*Mmin,Mmin+0.005 );
+  tie = ok & M <= cap;
+  T = Atr; T(~tie) = Inf; T(tie & isnan(T)) = realmax;
+  [m,best] = min( T,[],1 ); best( ~isfinite(m) | ~any(tie,1) ) = 0;
 end
 
 function T = loadTable( file )

@@ -26,7 +26,7 @@ enum {
   CHAMP_M_LINEAR = 0,         /* per-family interpolation                         */
   CHAMP_M_NEAREST = 1,        /* nearest table node (verified there)              */
   CHAMP_M_NEARESTEXTRAP = 2,  /* outside the table range: nearest (boundary) node */
-  CHAMP_M_NONE = 3,           /* no stable family at the table node: r = NaN       */
+  CHAMP_M_NONE = 3,           /* no stable coefficients: no family stable at all surrounding nodes ('linear') or at the node ('nearest'): r = NaN */
   CHAMP_M_INVALID = 4         /* non-positive or non-finite input: r = NaN         */
 };
 

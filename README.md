@@ -54,19 +54,46 @@ and MATLAB routines give the same values (to rounding).
 
 ## How the lookup works
 
-The table holds several families of locally optimal (minimax) coefficients. Each family is
-interpolated on its own (trilinear in log10 of theta, beta, lambda; r in the measure
-log(r+0.01)); a family is used only where it is stable at the surrounding table nodes. The
-best family is then chosen: smallest minimax value, with near-ties decided by the smallest
-verified max|A| and continuity with the neighbouring nodes. Interpolated coefficients are
-not themselves verified; with `'nearest'` every returned value has been verified (all
-roots, all wavenumbers) at the table node. Next to the stability limit, where no family can
-be interpolated, the nearest-node value is returned.
+The table holds nine families of coefficients (region types), each defined by its pattern
+of r: free in (0,1), 0 (Neumann) or 1 (Dirichlet) on each side. Each family is interpolated
+on its own (trilinear in log10 of theta, beta, lambda; r in the measure log(r+0.01)); a
+family is used only where it is stable at all surrounding table nodes. Among those, the
+family labelled at the nearest node is used; otherwise the stability-first rule: the
+smallest verified max|A|, with families within 1% (or 0.005) of it tied and decided by the
+smaller minimax value. Interpolated coefficients are not themselves verified; with
+`'nearest'` every returned value has been verified at the table node.
+
+Where no family is stable at all surrounding table nodes, `NaN` is returned
+(`info.method = 'none'`): no stable coefficients are available there. This happens next to
+the stability limit, which lies at large lambda (above about 1e6) and moves to smaller
+lambda as beta decreases.
+
+Check at 2000 random query points (true max|A| over all roots and wavenumbers at the
+returned r): coefficients returned at 1969, of which 1967 (99.9%) are stable; `NaN` at 31,
+all next to the stability limit (lambda > 1e6, beta < 1, apart from one point).
+
+## How the table was built
+
+* Families: `A` (interior minimax, three active peaks; theta >= 1) and its mirror `Ap`
+  (theta <= 1); `NI` (r_L = 0, r_R free) and `IN` (r_L free, r_R = 0); `ID` (r_R = 1) and
+  `DI` (r_L = 1); and the fixed corners `ND` (0,1), `DN` (1,0), `DD` (1,1). Neumann is
+  never used on the side with the larger conductivity (no `NI`, `ND` for theta < 1; no
+  `IN`, `DN` for theta > 1).
+* Each free-r family is one continuation of the minimax conditions by pure Newton (exact
+  Jacobian) over the 3-D grid, from a single seed. Changes of the active set inside a
+  family (a peak joining or leaving, reaching kappa = 0) are made in place from the KKT
+  conditions; a family ends where Newton fails or r reaches a bound.
+* max|A| at every node: the peaks of |A(kappa)| are carried by Newton from node to node,
+  with a full root search on every second node in each direction (and around any node
+  where it found a peak that had been missed).
+* `best`: the family chosen per node by continuity of r among the families within 10% of
+  the smallest max|A|.
 
 ## Table
 
-`champ_order2.h5`: 0.25-decade grid in theta, beta, lambda. Per family (`/A`, `/Ap`, `/C`,
-`/Cp`): `rL`, `rR`, `Atracked` (minimax value), `Amax` (verified), `kappaMax`, `status`
-(1 optimal, 3 repaired, -1 unstable, 0 none), `peakKappa`, `peakAreal`, `peakAimag`,
-`peakActive`. Global: `best` (chosen family per node), `lambdaStar` / `lambdaStarNext`
-(largest stable lambda per theta, beta).
+`champ_order2.h5`: 0.25-decade grid in theta, beta, lambda. Per family (`/A`, `/Ap`, `/NI`,
+`/IN`, `/ND`, `/DN`, `/ID`, `/DI`, `/DD`): `rL`, `rR`, `Atracked` (minimax value), `Amax`
+(verified), `kappaMax`, `status` (1 stable, -1 unstable or invalid, 0 not available),
+`peakKappa`, `peakAreal`, `peakAimag`, `peakActive`. Global: `best` (chosen family per
+node), `lambdaStar` (largest lambda below which every node has a stable family) and
+`lambdaStarNext` (largest lambda with a stable family), per theta, beta.
