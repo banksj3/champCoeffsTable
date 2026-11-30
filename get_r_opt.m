@@ -1,6 +1,6 @@
 function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
-%% Optimal CHAMP interface coefficients r_L, r_R in [0,1] (order-2 / BDF2 scheme)
-%% from the precomputed table.
+%% Optimal CHAMP interface coefficients r_L, r_R in [0,1] (BDF2 table by default;
+%% BDF4 with file = champ_order4.h5) from the precomputed tables.
 %%
 %%   [rL,rR]                  = get_r_opt( theta,beta,lambda )
 %%   [rL,rR,kappa,A,info]     = get_r_opt( theta,beta,lambda,method,file )
@@ -8,7 +8,7 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
 %% Inputs (arrays of equal size, or scalars):
 %%   theta  = K_L/K_R,  beta = D_L/D_R,  lambda = dt*D_L/h^2
 %%   method : 'linear' (default) or 'nearest'
-%%   file   : table (default champ_order2.h5 next to this function)
+%%   file   : table (default champ_order2.h5 next to this function; champ_order4.h5 for BDF4)
 %%
 %% The interface condition on each side is (1-r)*N[T] + r*D[T] (r = 0 Neumann,
 %% r = 1 Dirichlet); the Robin weight is p = r/(1-r) (see get_p_opt).

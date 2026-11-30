@@ -1,5 +1,5 @@
 function [pL,pR,kappa,A,info] = get_p_opt( theta,beta,lambda,varargin )
-%% Optimal CHAMP Robin weights p_L, p_R (order-2 / BDF2 scheme) from the
+%% Optimal CHAMP Robin weights p_L, p_R (BDF2 by default, BDF4 with champ_order4.h5) from the
 %% precomputed table: p = r/(1-r), with r from get_r_opt (same arguments and
 %% optional outputs). p = Inf is the Dirichlet limit (r = 1), p = 0 Neumann;
 %% NaN where no family is stable or the query is outside the table.

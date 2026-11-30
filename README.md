@@ -1,8 +1,9 @@
 # champCoeffsTable
 
 Optimal interface coefficients for the CHAMP conjugate heat transfer scheme
-(Meng et al. 2017), looked up from a precomputed table. Currently: the
-second-order (BDF2) scheme.
+(Meng et al. 2017), looked up from precomputed tables for the second-order (BDF2)
+scheme (`champ_order2.h5`, the default) and the fourth-order (BDF4) scheme
+(`champ_order4.h5`).
 
 ## Usage (MATLAB)
 
@@ -11,6 +12,7 @@ second-order (BDF2) scheme.
 [pL,pR] = get_p_opt( theta,beta,lambda );          % Robin weights p = r/(1-r)
 
 [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method );
+[rL,rR] = get_r_opt( theta,beta,lambda,'linear','champ_order4.h5' );   % fourth order
 ```
 
 * `theta = K_L/K_R`, `beta = D_L/D_R`, `lambda = dt*D_L/h^2` (scalars or arrays of equal size)
@@ -69,13 +71,31 @@ the stability limit, which lies at large lambda (above about 1e6) and moves to s
 lambda as beta decreases.
 
 Check at 2000 random query points (true max|A| over all roots and wavenumbers at the
-returned r): coefficients returned at 1969, of which 1967 (99.9%) are stable; `NaN` at 31,
-all next to the stability limit (lambda > 1e6, beta < 1, apart from one point).
+returned r):
+
+| | coefficients returned | stable | `NaN` (no stable coefficients) |
+|---|---|---|---|
+| order 2 | 1945 | all (1944 evaluated) | 55 |
+| order 4 | 1650 | 1639 | 350 |
+
+Of the 11 unstable order-4 results, 9 lie in the overflow corner described below (the
+"unstable" root found there is a floating-point artifact) and 2 are marginal (max|A| 1.007
+and 1.009, at cells whose corners are just below 1).
+
+## Known limitations
+
+* Overflow corner, beta/lambda above about 10^4.8 (about 1.3% of the grid): the stability
+  function overflows in double precision for the roots that matter, so max|A| there is not
+  reliable in either direction (spurious unstable roots can appear and real ones could be
+  missed). A scaled form of the stability function is needed to verify this corner.
+* Next to the stability limit, a strip up to one grid cell (0.25 decade) wide returns
+  `NaN`, because a cell is used only if a family is stable at all its corners.
 
 ## How the table was built
 
 * Families: `A` (interior minimax, three active peaks; theta >= 1) and its mirror `Ap`
-  (theta <= 1); `NI` (r_L = 0, r_R free) and `IN` (r_L free, r_R = 0); `ID` (r_R = 1) and
+  (theta <= 1); at theta = beta = 1 they are the two mirror-image solutions, and `A` is
+  the one with r_L < r_R there (it gives the lower max|A| for theta > 1 at both orders); `NI` (r_L = 0, r_R free) and `IN` (r_L free, r_R = 0); `ID` (r_R = 1) and
   `DI` (r_L = 1); and the fixed corners `ND` (0,1), `DN` (1,0), `DD` (1,1). Neumann is
   never used on the side with the larger conductivity (no `NI`, `ND` for theta < 1; no
   `IN`, `DN` for theta > 1).
@@ -84,14 +104,19 @@ all next to the stability limit (lambda > 1e6, beta < 1, apart from one point).
   family (a peak joining or leaving, reaching kappa = 0) are made in place from the KKT
   conditions; a family ends where Newton fails or r reaches a bound.
 * max|A| at every node: the peaks of |A(kappa)| are carried by Newton from node to node,
-  with a full root search on every second node in each direction (and around any node
-  where it found a peak that had been missed).
+  with a full root search on every second node in each direction; in addition the full
+  root search is done at every node where a family could be chosen (stable and within 10%
+  of the best there), repeated until the choice no longer changes.
+* Seeds: order 2 from the beta-slice tables; order 4 from a single base state per family
+  (A/Ap: the minimax state at theta = beta = 1, lambda = 1e3 with three peaks at
+  |A| = 0.9333; the others from a search over r at one node each). The fixed-r corner
+  families at order 4 are computed over the whole grid the same way.
 * `best`: the family chosen per node by continuity of r among the families within 10% of
   the smallest max|A|.
 
 ## Table
 
-`champ_order2.h5`: 0.25-decade grid in theta, beta, lambda. Per family (`/A`, `/Ap`, `/NI`,
+`champ_order2.h5`, `champ_order4.h5` (same layout): 0.25-decade grid in theta, beta, lambda. Per family (`/A`, `/Ap`, `/NI`,
 `/IN`, `/ND`, `/DN`, `/ID`, `/DI`, `/DD`): `rL`, `rR`, `Atracked` (minimax value), `Amax`
 (verified), `kappaMax`, `status` (1 stable, -1 unstable or invalid, 0 not available),
 `peakKappa`, `peakAreal`, `peakAimag`, `peakActive`. Global: `best` (chosen family per
