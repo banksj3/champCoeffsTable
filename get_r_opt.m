@@ -54,6 +54,7 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
   persistent T
   if( nargin < 4 || isempty(method) ), method = 'linear'; end
   if( nargin < 5 || isempty(file) ), file = fullfile( fileparts(mfilename('fullpath')),'champ_order2.h5' ); end
+  if( ~isfile(file) && isfile(fullfile(fileparts(mfilename('fullpath')),file)) ), file = fullfile( fileparts(mfilename('fullpath')),file ); end   % bare name: next to this function
   if( isempty(T) || ~strcmp(T.file,file) ), T = loadTable( file ); end
   sz = size(theta); n = numel(theta);
   X = [theta(:) beta(:) lambda(:)].';
