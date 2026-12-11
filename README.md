@@ -82,10 +82,12 @@ returned r), order 2: coefficients at all 2000; the 1945 from a stable family ar
 stable; for the 55 least-unstable results the true max|A| is within 5% of `info.Amax` at
 82% of them (median ratio 1.006), more than 20% above it at 1, and at 2 the indicator is
 below 1 while the true value is just above (cells at the edge of the stable region).
-The order-4 table is being updated the same way; until then `champ_order4.h5` (no
-`bestAny`) gives `'linearAny'` but not `'nearestAny'` results. In the previous check of the
-order-4 table, 1639 of the 1650 stable-family results were stable (9 of the 11 others in
-the overflow corner below, 2 marginal at max|A| 1.007 and 1.009).
+Order 4: coefficients at all 2000; of the 1650 stable-family results 1639 are stable (9 of
+the other 11 lie in the overflow corner below, 2 are marginal at max|A| 1.007 and 1.009);
+for the 350 least-unstable results the true max|A| is within 5% of `info.Amax` at 93%
+(median ratio 1.004). At 15 of them, deep in the unstable region (large lambda, small
+beta), the true value is more than 1.2 times the indicator (indicator 1.07 to 1.61, true
+1.6 to 2.4): the indicator flags the instability but underestimates its size there.
 
 ## Known limitations
 
