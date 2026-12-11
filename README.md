@@ -82,8 +82,8 @@ returned r), order 2: coefficients at all 2000; the 1945 from a stable family ar
 stable; for the 55 least-unstable results the true max|A| is within 5% of `info.Amax` at
 82% of them (median ratio 1.006), more than 20% above it at 1, and at 2 the indicator is
 below 1 while the true value is just above (cells at the edge of the stable region).
-Order 4: coefficients at all 2000; of the 1650 stable-family results 1639 are stable (9 of
-the other 11 lie in the overflow corner below, 2 are marginal at max|A| 1.007 and 1.009);
+Order 4: coefficients at all 2000; of the 1650 stable-family results 1648 are stable (the
+other 2 are marginal, max|A| 1.007 and 1.009, at cells whose corners are just below 1);
 for the 350 least-unstable results the true max|A| is within 5% of `info.Amax` at 93%
 (median ratio 1.004). At 15 of them, deep in the unstable region (large lambda, small
 beta), the true value is more than 1.2 times the indicator (indicator 1.07 to 1.61, true
@@ -91,10 +91,6 @@ beta), the true value is more than 1.2 times the indicator (indicator 1.07 to 1.
 
 ## Known limitations
 
-* Overflow corner, beta/lambda above about 10^4.8 (about 1.3% of the grid): the stability
-  function overflows in double precision for the roots that matter, so max|A| there is not
-  reliable in either direction (spurious unstable roots can appear and real ones could be
-  missed). A scaled form of the stability function is needed to verify this corner.
 * Between table nodes the interpolated `info.Amax` can be lower than the true value; a
   cell is reported stable only if a family is stable at all its corners, but next to the
   stability limit a `'linearAny'` result can have `info.Amax` slightly below 1 while the
@@ -116,6 +112,10 @@ beta), the true value is more than 1.2 times the indicator (indicator 1.07 to 1.
   with a full root search on every second node in each direction; in addition the full
   root search is done at every node where a family could be chosen (stable and within 10%
   of the best there), repeated until the choice no longer changes.
+* Stability function: the Maple-generated function and its derivatives, with the exponential
+  factor exp(-(zeta_L+zeta_R)) only on the coupling term. (Until Dec 2026 the order-4
+  function carried exp(+zeta) on the other term, which overflowed for beta/lambda above about
+  1e4.8; all order-4 values there have since been recomputed.)
 * Seeds: order 2 from the beta-slice tables; order 4 from a single base state per family
   (A/Ap: the minimax state at theta = beta = 1, lambda = 1e3 with three peaks at
   |A| = 0.9333; the others from a search over r at one node each). The fixed-r corner
