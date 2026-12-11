@@ -6,19 +6,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAXFAM 8
+#define MAXFAM 16
 
 typedef struct {
   char    name[32];
   double *rL, *rR, *Atr, *Amax, *status;
   double *pk, *pre, *pim, *pact;   /* CHAMP_NPEAK per node */
-  unsigned char *stable;
+  unsigned char *stable, *present;
 } family;
 
 struct champ_table {
   int     n[3];          /* theta, beta, lambda */
   double *g[3];          /* log10 grids */
-  double *best;
+  double *best, *bestAny;
   int     nF;
   family  F[MAXFAM];
 };
@@ -91,6 +91,10 @@ champ_table *champ_table_open( const char *path )
   }
   size_t N = ok ? (size_t)T->n[0]*T->n[1]*T->n[2] : 0;
   if( ok ) T->best = readDataset( file,"/best",N,&ok );
+  if( ok ){                                      /* least-unstable family per node (optional) */
+    if( datasetSize( file,"/bestAny" ) == N ) T->bestAny = readDataset( file,"/bestAny",N,&ok );
+    else { T->bestAny = (double *)malloc( N*sizeof(double) ); memcpy( T->bestAny,T->best,N*sizeof(double) ); }
+  }
   char fams[256] = "";
   if( ok && !readStringAttr( file,"families",fams,sizeof(fams) ) ){
     fprintf( stderr,"champ_table: missing attribute 'families'\n" ); ok = 0;
@@ -107,6 +111,8 @@ champ_table *champ_table_open( const char *path )
 #undef RD
       B->stable = (unsigned char *)malloc( N );
       for( size_t i = 0; i < N; i++ ) B->stable[i] = B->status[i] > 0 && B->Amax[i] <= 1+1e-6;
+      B->present = (unsigned char *)malloc( N );
+      for( size_t i = 0; i < N; i++ ) B->present[i] = B->status[i] != 0 && isfinite(B->rL[i]) && isfinite(B->Amax[i]);
     }
   }
   H5Fclose( file );
@@ -118,11 +124,11 @@ void champ_table_close( champ_table *T )
 {
   if( !T ) return;
   for( int d = 0; d < 3; d++ ) free( T->g[d] );
-  free( T->best );
+  free( T->best ); free( T->bestAny );
   for( int f = 0; f < T->nF; f++ ){
     family *B = &T->F[f];
     free( B->rL ); free( B->rR ); free( B->Atr ); free( B->Amax ); free( B->status );
-    free( B->pk ); free( B->pre ); free( B->pim ); free( B->pact ); free( B->stable );
+    free( B->pk ); free( B->pre ); free( B->pim ); free( B->pact ); free( B->stable ); free( B->present );
   }
   free( T );
 }
@@ -132,8 +138,8 @@ const char *champ_table_family_name( const champ_table *T, int f ){ return (f >=
 
 const char *champ_method_name( int m )
 {
-  static const char *nm[] = { "linear","nearest","nearestExtrap","none","invalid" };
-  return (m >= 0 && m <= 4) ? nm[m] : "?";
+  static const char *nm[] = { "linear","nearest","nearestExtrap","none","invalid","linearAny","nearestAny" };
+  return (m >= 0 && m <= 6) ? nm[m] : "?";
 }
 
 /* ------------------------------------------------------------------ lookup */
@@ -170,20 +176,20 @@ int champ_get_r_opt( const champ_table *T, double theta, double beta, double lam
       lo[d] = (int)clampd( floor(s),0,T->n[d]-2 );
       w[d]  = clampd( s-lo[d],0,1 );
     }
-    double RL[MAXFAM], RR[MAXFAM], AT[MAXFAM], AM[MAXFAM]; int ok[MAXFAM];
+    double RL[MAXFAM], RR[MAXFAM], AT[MAXFAM], AM[MAXFAM]; int ok[MAXFAM], okP[MAXFAM];
     for( int f = 0; f < T->nF; f++ ){
-      const family *B = &T->F[f]; double acc[4] = {0,0,0,0}; int okf = 1;
+      const family *B = &T->F[f]; double acc[4] = {0,0,0,0}; int okf = 1, okp = 1;
       for( int c = 0; c < 8; c++ ){
         int b0 = c & 1, b1 = (c>>1) & 1, b2 = (c>>2) & 1;
         double wc = (b0 ? w[0] : 1-w[0])*(b1 ? w[1] : 1-w[1])*(b2 ? w[2] : 1-w[2]);
         if( wc < 1e-12 ) continue;                     /* corners with zero weight do not count */
         size_t li = (lo[0]+b0) + n0*(lo[1]+b1) + n01*(lo[2]+b2);
-        okf = okf && B->stable[li];
-        if( !B->stable[li] ) continue;
+        okf = okf && B->stable[li]; okp = okp && B->present[li];
+        if( !B->present[li] ) continue;
         acc[0] += wc*log( B->rL[li]+0.01 ); acc[1] += wc*log( B->rR[li]+0.01 );
         acc[2] += wc*B->Atr[li];            acc[3] += wc*B->Amax[li];
       }
-      ok[f] = okf && inR;
+      ok[f] = okf && inR; okP[f] = okp && inR;
       RL[f] = clampd( exp(acc[0])-0.01,0,1 ); RR[f] = clampd( exp(acc[1])-0.01,0,1 );
       AT[f] = acc[2]; AM[f] = acc[3];
     }
@@ -203,11 +209,20 @@ int champ_get_r_opt( const champ_table *T, double theta, double beta, double lam
     if( bestN > 0 && ok[bestN-1] ) sel = bestN;          /* the nearest node's family, where valid */
     if( sel > 0 ){
       rL = RL[sel-1]; rR = RR[sel-1]; Am = AM[sel-1]; As = AT[sel-1]; fam = sel; how = CHAMP_M_LINEAR;
+    } else {                                             /* least-unstable family present at all corners */
+      double mbest = INFINITY; int sa = 0;
+      for( int f = 0; f < T->nF; f++ ) if( okP[f] && AM[f] < mbest ){ mbest = AM[f]; sa = f+1; }
+      if( sa > 0 ){ rL = RL[sa-1]; rR = RR[sa-1]; Am = AM[sa-1]; As = AT[sa-1]; fam = sa; how = CHAMP_M_LINEARANY; }
     }
   }
   if( isnan(rL) && bestN > 0 && (method == CHAMP_NEAREST || !inR) ){   /* nearest-node values ('nearest', or outside the range) */
     const family *B = &T->F[bestN-1];
     rL = B->rL[nn]; rR = B->rR[nn]; Am = B->Amax[nn]; As = B->Atr[nn]; fam = bestN; how = CHAMP_M_NEAREST;
+  }
+  int anyN = valid ? (int)T->bestAny[nn] : 0;
+  if( isnan(rL) && anyN > 0 && anyN <= T->nF ){         /* least-unstable family at the nearest node */
+    const family *B = &T->F[anyN-1];
+    rL = B->rL[nn]; rR = B->rR[nn]; Am = B->Amax[nn]; As = B->Atr[nn]; fam = anyN; how = CHAMP_M_NEARESTANY;
   }
   if( isnan(rL) ){ fam = 0; Am = NAN; As = NAN; }
   if( valid && !inR ) how = CHAMP_M_NEARESTEXTRAP;

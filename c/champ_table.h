@@ -1,6 +1,6 @@
 /*
- * champ_table: C lookup of optimal CHAMP interface coefficients (order-2 / BDF2
- * scheme) from the precomputed table champ_order2.h5. Same algorithm and results
+ * champ_table: C lookup of optimal CHAMP interface coefficients from the precomputed
+ * tables champ_order2.h5 (BDF2) and champ_order4.h5 (BDF4). Same algorithm and results
  * as the MATLAB routines get_r_opt.m / get_p_opt.m (see the README).
  *
  *   theta  = K_L/K_R,  beta = D_L/D_R,  lambda = dt*D_L/h^2
@@ -26,14 +26,16 @@ enum {
   CHAMP_M_LINEAR = 0,         /* per-family interpolation                         */
   CHAMP_M_NEAREST = 1,        /* nearest table node (verified there)              */
   CHAMP_M_NEARESTEXTRAP = 2,  /* outside the table range: nearest (boundary) node */
-  CHAMP_M_NONE = 3,           /* no stable coefficients: no family stable at all surrounding nodes ('linear') or at the node ('nearest'): r = NaN */
-  CHAMP_M_INVALID = 4         /* non-positive or non-finite input: r = NaN         */
+  CHAMP_M_NONE = 3,           /* no family data at all (should not occur): r = NaN  */
+  CHAMP_M_INVALID = 4,        /* non-positive or non-finite input: r = NaN         */
+  CHAMP_M_LINEARANY = 5,      /* no family stable at all corners: least-unstable family, interpolated (check Amax) */
+  CHAMP_M_NEARESTANY = 6      /* least-unstable family at the nearest node (check Amax) */
 };
 
 #define CHAMP_NPEAK 4
 
 typedef struct {
-  double rL, rR;                  /* coefficients (NaN: none)                          */
+  double rL, rR;                  /* coefficients (NaN only for invalid input)         */
   double kappa[CHAMP_NPEAK];      /* tracked peaks of |A(kappa)| of the chosen family,  */
   double A_re[CHAMP_NPEAK];       /*   largest |A| first, from the nearest table node   */
   double A_im[CHAMP_NPEAK];       /*   (NaN = no peak)                                  */
@@ -58,7 +60,8 @@ int champ_get_r_opt( const champ_table *T, double theta, double beta, double lam
 int champ_get_p_opt( const champ_table *T, double theta, double beta, double lambda,
                      int method, double *pL, double *pR, champ_result *out );
 
-/* name of a CHAMP_M_* code: "linear", "nearest", "nearestExtrap", "none", "invalid" */
+/* name of a CHAMP_M_* code: "linear", "nearest", "nearestExtrap", "none", "invalid",
+   "linearAny", "nearestAny" */
 const char *champ_method_name( int m );
 
 /* table information */

@@ -22,10 +22,12 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
 %%               node). Among those, the family chosen at the nearest node is used if
 %%               it takes part, otherwise the selection rule below. The interpolated r
 %%               has not itself been verified. Where no family is stable at all the
-%%               surrounding nodes (next to the stability limit) NaN is returned
-%%               (info.method = 'none'): no stable coefficients are available there.
+%%               surrounding nodes, the least-unstable family present at all of them is
+%%               used (info.method = 'linearAny'), else the least-unstable family at the
+%%               nearest node ('nearestAny'). These may be unstable: check info.Amax.
 %%   'nearest' : the nearest table node, with the family chosen there. Every value
-%%               returned has been verified at that node.
+%%               returned has been verified at that node; where no family is stable
+%%               there, the least-unstable one ('nearestAny').
 %% Outside the table range (theta, beta in [1e-6,1e6], lambda in [1,1e8]) the
 %% values of the nearest table node (on the boundary of the table) are returned,
 %% with info.method = 'nearestExtrap' and a warning; they are not verified at the
@@ -36,9 +38,9 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
 %% neighbouring nodes.
 %%
 %% Outputs:
-%%   rL, rR : coefficients; NaN where no stable coefficients are available ('linear': no
-%%            family stable at all surrounding nodes; 'nearest': none stable at the node),
-%%            or for invalid input (not positive and finite)
+%%   rL, rR : coefficients, always returned (NaN only for invalid input, not positive
+%%            and finite). Where no stable coefficients exist they are the least-unstable
+%%            ones: info.Amax > 1 then indicates the expected instability.
 %%   kappa  : [size(theta) x 4] wavenumbers of the (up to 4) tracked peaks of
 %%            |A(kappa)| of the chosen family, largest |A| first (NaN = no peak),
 %%            from the table node nearest the query (an estimate for 'linear')
@@ -48,8 +50,9 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
 %%            family index of the chosen family (0 none stable, NaN invalid input)
 %%            families  family names
 %%            active [size x 4] peak is in the minimax active set
-%%            method per query: 'linear', 'nearest', 'nearestExtrap' (outside the
-%%                   table range), 'none' (no stable family) or 'invalid'
+%%            method per query: 'linear', 'nearest' (stable family), 'linearAny',
+%%                   'nearestAny' (least-unstable family; stability not guaranteed),
+%%                   'nearestExtrap' (outside the table range) or 'invalid'
 
   persistent T
   if( nargin < 4 || isempty(method) ), method = 'linear'; end
@@ -68,7 +71,7 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
   idx = ones(3,n);
   for d = 1:3, idx(d,:) = min( max( round((q(d,:)-g{d}(1))/(g{d}(2)-g{d}(1)))+1,1 ),numel(g{d}) ); end
   nn = sub2ind( T.sz,idx(1,:),idx(2,:),idx(3,:) );
-  bestN = T.best(nn); bestN(~valid) = 0;
+  bestN = T.best(nn); bestN(~valid) = 0; anyN = T.bestAny(nn); anyN(~valid) = 0;
 
   useLin = strcmpi(method,'linear');
   if( ~useLin && ~strcmpi(method,'nearest') ), error( 'get_r_opt: unknown method %s',method ); end
@@ -80,31 +83,40 @@ function [rL,rR,kappa,A,info] = get_r_opt( theta,beta,lambda,method,file )
       lo(d,:) = min( max( floor(s)+1,1 ),numel(g{d})-1 ); w(d,:) = min( max( s-(lo(d,:)-1),0 ),1 );
     end
     bl = @(r) log(r+0.01);
-    RL = nan(nF,n); RR = RL; AT = RL; AM = RL; ok = false(nF,n);
+    RL = nan(nF,n); RR = RL; AT = RL; AM = RL; ok = false(nF,n); okP = ok;
     for f = 1:nF
-      B = T.F(f); acc = zeros(4,n); okf = true(1,n);
+      B = T.F(f); acc = zeros(4,n); okf = true(1,n); okp = true(1,n);
       for c = 0:7
         b = bitget( c,1:3 ).';
         li = sub2ind( T.sz,lo(1,:)+b(1),lo(2,:)+b(2),lo(3,:)+b(3) );
         wc = prod( b.*w+(1-b).*(1-w),1 );
         on = wc >= 1e-12;                                  % corners with zero weight do not count
-        okf = okf & ( B.stable(li) | ~on );
+        okf = okf & ( B.stable(li) | ~on ); okp = okp & ( B.present(li) | ~on );
         v = [bl(B.rL(li)); bl(B.rR(li)); B.Atracked(li); B.Amax(li)]; v(:,~on) = 0;
         acc = acc+wc.*v;
       end
       RL(f,:) = min( max(exp(acc(1,:))-0.01,0),1 ); RR(f,:) = min( max(exp(acc(2,:))-0.01,0),1 );
-      AT(f,:) = acc(3,:); AM(f,:) = acc(4,:); ok(f,:) = okf & inR;
+      AT(f,:) = acc(3,:); AM(f,:) = acc(4,:); ok(f,:) = okf & inR; okP(f,:) = okp & inR;
     end
     sel = selectFamily( AT,AM,ok );
     useN = bestN > 0; useN(useN) = ok( sub2ind(size(ok),bestN(useN),find(useN)) );   % the nearest node's family, where valid
     sel(useN) = bestN(useN);
     j = find( sel > 0 ); li = sub2ind( size(RL),sel(j),j );
     rLq(j) = RL(li); rRq(j) = RR(li); Am(j) = AM(li); As(j) = AT(li); fam(j) = sel(j); how(j) = {'linear'};
+    % no family stable at all surrounding nodes: the least-unstable family present at all of them
+    M = AM; M(~okP) = Inf; [m,sa] = min( M,[],1 ); j = find( sel == 0 & isfinite(m) & valid );
+    li = sub2ind( size(RL),sa(j),j );
+    rLq(j) = RL(li); rRq(j) = RR(li); Am(j) = AM(li); As(j) = AT(li); fam(j) = sa(j); how(j) = {'linearAny'};
   end
   % nearest-node values where no interpolated family was available
   j = find( isnan(rLq) & bestN > 0 & (~useLin | ~inR) );
   for i = j
     B = T.F(bestN(i)); rLq(i) = B.rL(nn(i)); rRq(i) = B.rR(nn(i)); Am(i) = B.Amax(nn(i)); As(i) = B.Atracked(nn(i)); fam(i) = bestN(i);
+  end
+  % still nothing: the least-unstable family at the nearest node (stability not guaranteed)
+  j = find( isnan(rLq) & anyN > 0 );
+  for i = j
+    B = T.F(anyN(i)); rLq(i) = B.rL(nn(i)); rRq(i) = B.rR(nn(i)); Am(i) = B.Amax(nn(i)); As(i) = B.Atracked(nn(i)); fam(i) = anyN(i); how(i) = {'nearestAny'};
   end
   fam(isnan(rLq)) = 0;
   how( valid & ~inR ) = {'nearestExtrap'};
@@ -145,12 +157,14 @@ function T = loadTable( file )
   T.lt = T.lt(:).'; T.lb = T.lb(:).'; T.ll = T.ll(:).';
   T.sz = [numel(T.lt) numel(T.lb) numel(T.ll)];
   T.best = h5read( file,'/best' );
+  try, T.bestAny = h5read( file,'/bestAny' ); catch, T.bestAny = T.best; end
   T.names = strsplit( h5readatt(file,'/','families'),',' );
   for f = 1:numel(T.names)
     for v = {'rL','rR','Atracked','Amax','status','peakKappa','peakAreal','peakAimag','peakActive'}
       T.F(f).(v{1}) = h5read( file,['/' T.names{f} '/' v{1}] );
     end
     T.F(f).stable = T.F(f).status > 0 & T.F(f).Amax <= 1+1e-6;
+    T.F(f).present = T.F(f).status ~= 0 & isfinite(T.F(f).rL) & isfinite(T.F(f).Amax);
     T.F(f).peakKappa = reshape( T.F(f).peakKappa,4,[] ); T.F(f).peakAreal = reshape( T.F(f).peakAreal,4,[] );
     T.F(f).peakAimag = reshape( T.F(f).peakAimag,4,[] ); T.F(f).peakActive = reshape( T.F(f).peakActive,4,[] );
   end

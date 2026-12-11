@@ -23,15 +23,19 @@ scheme (`champ_order2.h5`, the default) and the fourth-order (BDF4) scheme
   * `kappa`, `A`: wavenumbers and complex amplification factors of the (up to 4) tracked
     peaks of |A(kappa)| of the chosen solution, largest |A| first (estimates from the
     nearest table node)
-  * `info.Amax`: verified max|A| over all roots and wavenumbers; `info.Astar`: the minimax
-    value; `info.family`, `info.families`: which family of optima was chosen;
-    `info.active`: peaks in the minimax active set; `info.method`: per query
+  * `info.Amax`: max|A| over all roots and wavenumbers (interpolated from the table nodes);
+    `info.Astar`: the minimax value; `info.family`, `info.families`: which family of optima
+    was chosen; `info.active`: peaks in the minimax active set; `info.method`: per query
+
+Coefficients are always returned. Where a stable family exists they are stable
+(`info.method` `'linear'` or `'nearest'`); where none does, the least-unstable coefficients
+are returned (`'linearAny'` or `'nearestAny'`), and `info.Amax` > 1 indicates the expected
+instability, so that the user can decide whether to run with them.
 
 The table covers `theta, beta` in `[1e-6, 1e6]`, `lambda` in `[1, 1e8]`. Outside that
 range the values of the nearest table node (on the boundary of the table) are returned,
-with `info.method = 'nearestExtrap'` and a warning. `NaN` is returned where no stable
-coefficients exist at the table node (max|A| > 1 for every family; `info.method = 'none'`)
-and for non-positive or non-finite input.
+with `info.method = 'nearestExtrap'` and a warning. `NaN` is returned only for
+non-positive or non-finite input (`info.method = 'invalid'`).
 
 ## Usage (C)
 
@@ -65,22 +69,23 @@ smallest verified max|A|, with families within 1% (or 0.005) of it tied and deci
 smaller minimax value. Interpolated coefficients are not themselves verified; with
 `'nearest'` every returned value has been verified at the table node.
 
-Where no family is stable at all surrounding table nodes, `NaN` is returned
-(`info.method = 'none'`): no stable coefficients are available there. This happens next to
-the stability limit, which lies at large lambda (above about 1e6) and moves to smaller
-lambda as beta decreases.
+Where no family is stable at all surrounding table nodes (next to and beyond the stability
+limit), the family present at all of them with the smallest interpolated max|A| is used
+(`'linearAny'`); if there is none, the least-unstable family at the nearest node
+(`'nearestAny'`, from the `bestAny` table). These coefficients may be unstable; `info.Amax`
+says by how much. At the nodes with no stable family the max|A| of the least-unstable
+family and of every family within 10% of it comes from the full root search, so the
+indicator is a verified value at the nodes; between nodes it is interpolated.
 
 Check at 2000 random query points (true max|A| over all roots and wavenumbers at the
-returned r):
-
-| | coefficients returned | stable | `NaN` (no stable coefficients) |
-|---|---|---|---|
-| order 2 | 1945 | all (1944 evaluated) | 55 |
-| order 4 | 1650 | 1639 | 350 |
-
-Of the 11 unstable order-4 results, 9 lie in the overflow corner described below (the
-"unstable" root found there is a floating-point artifact) and 2 are marginal (max|A| 1.007
-and 1.009, at cells whose corners are just below 1).
+returned r), order 2: coefficients at all 2000; the 1945 from a stable family are all
+stable; for the 55 least-unstable results the true max|A| is within 5% of `info.Amax` at
+82% of them (median ratio 1.006), more than 20% above it at 1, and at 2 the indicator is
+below 1 while the true value is just above (cells at the edge of the stable region).
+The order-4 table is being updated the same way; until then `champ_order4.h5` (no
+`bestAny`) gives `'linearAny'` but not `'nearestAny'` results. In the previous check of the
+order-4 table, 1639 of the 1650 stable-family results were stable (9 of the 11 others in
+the overflow corner below, 2 marginal at max|A| 1.007 and 1.009).
 
 ## Known limitations
 
@@ -88,8 +93,10 @@ and 1.009, at cells whose corners are just below 1).
   function overflows in double precision for the roots that matter, so max|A| there is not
   reliable in either direction (spurious unstable roots can appear and real ones could be
   missed). A scaled form of the stability function is needed to verify this corner.
-* Next to the stability limit, a strip up to one grid cell (0.25 decade) wide returns
-  `NaN`, because a cell is used only if a family is stable at all its corners.
+* Between table nodes the interpolated `info.Amax` can be lower than the true value; a
+  cell is reported stable only if a family is stable at all its corners, but next to the
+  stability limit a `'linearAny'` result can have `info.Amax` slightly below 1 while the
+  true max|A| is slightly above.
 
 ## How the table was built
 
@@ -120,5 +127,6 @@ and 1.009, at cells whose corners are just below 1).
 `/IN`, `/ND`, `/DN`, `/ID`, `/DI`, `/DD`): `rL`, `rR`, `Atracked` (minimax value), `Amax`
 (verified), `kappaMax`, `status` (1 stable, -1 unstable or invalid, 0 not available),
 `peakKappa`, `peakAreal`, `peakAimag`, `peakActive`. Global: `best` (chosen family per
-node), `lambdaStar` (largest lambda below which every node has a stable family) and
+node, 0 where none is stable), `bestAny` (as `best`, but the least-unstable family where
+none is stable), `lambdaStar` (largest lambda below which every node has a stable family) and
 `lambdaStarNext` (largest lambda with a stable family), per theta, beta.
